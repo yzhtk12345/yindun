@@ -15,6 +15,18 @@ BASE_DIR="/etc/yindun"
 MIHOMO_DIR="${BASE_DIR}/mihomo"
 mkdir -p "${MIHOMO_DIR}"
 
+get_local_mihomo_version() {
+    local bin="$1"
+    local raw_line ver
+    raw_line=$("$bin" -v 2>/dev/null | head -n 1)
+    ver=$(printf '%s\n' "$raw_line" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?' | head -n 1)
+    if [ -n "$ver" ]; then
+        printf '%s\n' "$ver"
+    else
+        printf '%s\n' "$raw_line" | awk '{print $3}'
+    fi
+}
+
 echo -e "${CYAN}[1/5] 正在检查并安装系统常用工具及解压套件 (zip/unzip/rar)...${NC}"
 if command -v apt-get &>/dev/null; then
     apt-get update -y && apt-get install -y curl wget tar unzip unrar-free 2>/dev/null || apt-get install -y curl wget tar unzip rar 2>/dev/null
@@ -40,17 +52,17 @@ case "$arch" in
         fi
         echo -e "${CYAN}检测到 x86_64 CPU，已自动匹配最优指令集版本: ${YELLOW}${VARIANT}${NC}"
         ;;
-    aarch64) 
+    aarch64)
         MIHOMO_ARCH="arm64"
-        VARIANT="" 
+        VARIANT=""
         ;;
-    armv7l)  
+    armv7l)
         MIHOMO_ARCH="armv7"
-        VARIANT="" 
+        VARIANT=""
         ;;
-    *) 
+    *)
         echo -e "${RED}[ERROR] 不支持的 CPU 架构: $arch${NC}"
-        exit 1 
+        exit 1
         ;;
 esac
 
@@ -79,9 +91,10 @@ fi
 
 # 版本比对与升级逻辑
 if [ -f "${MIHOMO_DIR}/mihomo" ]; then
-    LOCAL_VER=$("${MIHOMO_DIR}/mihomo" -v 2>/dev/null | awk '{print $2}')
+    LOCAL_VER=$(get_local_mihomo_version "${MIHOMO_DIR}/mihomo")
+    LOCAL_VER=${LOCAL_VER:-未知}
     echo -e "当前本地版本: ${YELLOW}${LOCAL_VER}${NC}"
-    
+
     if [[ "$LOCAL_VER" == "$LATEST_TAG" ]]; then
         read -p "当前已是最新版，是否强制重新覆盖安装？[y/N]: " choice
         [[ "$choice" != "y" && "$choice" != "Y" ]] && echo "已取消安装。" && exit 0
@@ -94,7 +107,7 @@ fi
 
 # 3. 下载与解压
 echo -e "${CYAN}[3/5] 正在下载核心压缩包...${NC}"
-rm -f "${MIHOMO_DIR}/mihomo.gz" "${MIHOMO_DIR}/mihomo"
+rm -f "${MIHOMO_DIR}/mihomo.gz" "${MIHOMO_DIR}/mihomo.tmp"
 curl -L -o "${MIHOMO_DIR}/mihomo.gz" "$DOWNLOAD_URL"
 
 if [ ! -s "${MIHOMO_DIR}/mihomo.gz" ]; then
@@ -103,8 +116,13 @@ if [ ! -s "${MIHOMO_DIR}/mihomo.gz" ]; then
 fi
 
 echo -e "${CYAN}正在解压核心文件...${NC}"
-gunzip -f "${MIHOMO_DIR}/mihomo.gz"
-mv "${MIHOMO_DIR}/mihomo"* "${MIHOMO_DIR}/mihomo" 2>/dev/null || true
+if ! gunzip -c "${MIHOMO_DIR}/mihomo.gz" > "${MIHOMO_DIR}/mihomo.tmp"; then
+    rm -f "${MIHOMO_DIR}/mihomo.gz" "${MIHOMO_DIR}/mihomo.tmp"
+    echo -e "${RED}[ERROR] 解压核心文件失败！${NC}"
+    exit 1
+fi
+rm -f "${MIHOMO_DIR}/mihomo.gz"
+mv -f "${MIHOMO_DIR}/mihomo.tmp" "${MIHOMO_DIR}/mihomo"
 chmod +x "${MIHOMO_DIR}/mihomo"
 
 # 4. 配置 Systemd 服务（实现开机自启、崩溃自动重启）
@@ -135,7 +153,8 @@ systemctl restart mihomo
 echo -e "${CYAN}[5/5] 正在检测 Mihomo 运行状态...${NC}"
 sleep 2
 if systemctl is-active --quiet mihomo; then
-    RUN_VER=$("${MIHOMO_DIR}/mihomo" -v 2>/dev/null | awk '{print $2}')
+    RUN_VER=$(get_local_mihomo_version "${MIHOMO_DIR}/mihomo")
+    RUN_VER=${RUN_VER:-未知}
     echo -e "\n${GREEN}========================================================${NC}"
     echo -e "${GREEN}  恭喜！Mihomo 核心安装并成功运行！${NC}"
     echo -e "${GREEN}  当前版本 : ${RUN_VER}${NC}"
