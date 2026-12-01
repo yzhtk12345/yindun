@@ -107,7 +107,7 @@ fi
 run_remote_script() {
     local script_name="$1"
     echo -e "\n${CYAN}正在从远程加载并执行 ${script_name} ...${NC}\n"
-    
+
     if ! bash <(curl -sSL "${REPO_URL}/${script_name}"); then
         echo -e "\n${RED}[ERROR] 执行 ${script_name} 过程中发生错误或连接失败！${NC}"
     fi
@@ -134,7 +134,7 @@ get_system_info() {
     bbr_congestion=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)
     local bbr_qdisc
     bbr_qdisc=$(sysctl -n net.core.default_qdisc 2>/dev/null)
-    
+
     if [[ "$bbr_congestion" == "bbr" ]]; then
         BBR_STATUS="${GREEN}已开启 ($bbr_congestion / $bbr_qdisc)${NC}"
     else
@@ -144,7 +144,7 @@ get_system_info() {
     # 4. IP 栈检测 (通过双栈 API 检测公网状态)
     IPV4_STATUS="${RED}未检测到${NC}"
     IPV6_STATUS="${RED}未检测到${NC}"
-    
+
     local ip4
     ip4=$(curl -4 -s --connect-timeout 2 https://api.ipify.org 2>/dev/null)
     if [ -n "$ip4" ]; then
@@ -178,7 +178,11 @@ get_system_info() {
 
     if [ -f "${MIHOMO_DIR}/mihomo" ]; then
         MIHOMO_STATUS="${GREEN}已安装${NC}${mihomo_run_state}"
-        MIHOMO_VER=$("${MIHOMO_DIR}/mihomo" -v 2>/dev/null | head -n 1 | awk '{print $2}' || echo "获取失败")
+        local raw_ver
+        raw_ver=$("${MIHOMO_DIR}/mihomo" -v 2>/dev/null | head -n 1)
+        MIHOMO_VER=$(printf '%s\n' "$raw_ver" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?' | head -n 1)
+        [ -z "$MIHOMO_VER" ] && MIHOMO_VER=$(printf '%s\n' "$raw_ver" | awk '{print $3}')
+        [ -z "$MIHOMO_VER" ] && MIHOMO_VER="获取失败"
     else
         MIHOMO_STATUS="${RED}未安装${NC}"
         MIHOMO_VER="N/A"
@@ -245,9 +249,9 @@ show_menu() {
         4) run_remote_script "sub.sh" ;;
         5) run_remote_script "bbr.sh" ;;
         6) run_remote_script "warp.sh" ;;
-        0) 
+        0)
            echo -e "${GREEN}正在刷新 Shell 环境并退出...${NC}"
-           exec bash 
+           exec bash
            ;;
         *) echo -e "${RED}无效的选项，请重新输入！${NC}" ;;
     esac
